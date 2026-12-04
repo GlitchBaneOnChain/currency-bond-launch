@@ -57,24 +57,41 @@ export function onWalletsChange(cb: () => void): () => void {
 }
 
 export function getAddress(): string | null {
-  return picked ? picked.account.address : null;
+  return picked ? addrOf(picked.account) : null;
 }
 export function getWalletName(): string | null {
   return picked ? picked.wallet.name : null;
+}
+
+/** Safe address from whatever the wallet hands back (string address, publicKey object,
+ *  raw bytes). Never throws. */
+function addrOf(a: any): string | null {
+  if (!a) return null;
+  if (typeof a.address === "string" && a.address) return a.address;
+  if (a.publicKey) {
+    try {
+      if (typeof a.publicKey.toBase58 === "function") return a.publicKey.toBase58();
+      if (a.publicKey instanceof Uint8Array || Array.isArray(a.publicKey)) return bs58.encode(Uint8Array.from(a.publicKey));
+      return String(a.publicKey);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function connect(wallet: Wallet, silent = false): Promise<string> {
   const f = wallet.features as Features;
   const res = await f["standard:connect"].connect(silent ? { silent: true } : undefined);
   const accounts: readonly WalletAccount[] = (res && res.accounts) || wallet.accounts || [];
-  const account = accounts.find((a) => a.chains.some((c) => c === CHAIN)) || accounts[0];
-  if (!account) throw new Error("No Solana account in that wallet");
+  const account = accounts.find((a) => a.chains?.some((c) => c === CHAIN) && addrOf(a)) || accounts.find((a) => addrOf(a));
+  if (!account) throw new Error("No Solana account in that wallet. Unlock it and try again.");
   picked = { wallet, account };
   try {
     localStorage.setItem(LAST, wallet.name);
   } catch {}
   emit();
-  return account.address;
+  return addrOf(account)!;
 }
 
 export function disconnect() {
@@ -184,24 +201,37 @@ export async function buildCreateTx(opts: {
 /** Launch a coin on pump.fun, signed by the connected wallet. */
 export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunchResult> {
   if (!picked) throw new Error("Connect a Solana wallet first");
+  // Re-run connect (silently first) if the wallet lost its account, e.g. after a reload
+  // or the user locking Phantom, so we never launch with an empty address.
+  if (!addrOf(picked.account)) {
+    try {
+      await connect(picked.wallet, true);
+    } catch {
+      await connect(picked.wallet);
+    }
+  }
+  const creator = getAddress();
+  if (!creator) throw new Error("Wallet is not connected. Click Connect wallet and approve it, then launch again.");
   if (!input.imageDataUrl) throw new Error("Pick an image before launching");
 
   // 1. image + metadata to IPFS
   const uri = await pinMetadata(input);
 
   // 2. fresh mint keypair, its address is the coin's CA
-  const mint = Keypair.generate();
+  // web3.js v3: key generation is async (WebCrypto) and signing returns a promise.
+  const mint = await Keypair.generate();
+  const mintAddress = String(mint.address);
 
   // 3. PumpPortal builds the create (and the atomic opening dev buy)
   const tx = await buildCreateTx({
-    creator: picked.account.address,
-    mint: mint.publicKey.toBase58(),
+    creator,
+    mint: mintAddress,
     name: input.name,
     symbol: input.symbol,
     uri,
     devBuySol: input.devBuySol ?? 0,
   });
-  tx.sign([mint]);
+  await tx.sign([mint]);
 
   // 4. the creator's wallet signs and sends. Prefer signAndSendTransaction (the
   //    wallet uses its own RPC and simulates, which keeps Phantom's warning quiet);
@@ -235,6 +265,6 @@ export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunc
     if (!r.result) throw new Error(r.error?.message || "Could not send the launch");
     signature = r.result;
   }
-  const m = mint.publicKey.toBase58();
+  const m = mintAddress;
   return { mint: m, signature, pumpUrl: `https://pump.fun/coin/${m}`, metadataUri: uri };
 }
