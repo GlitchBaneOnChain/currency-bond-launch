@@ -5,6 +5,7 @@ import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { ArrowRight, Coins, Landmark, Lock, TrendingUp } from "lucide-react";
 import { Navbar } from "@/components/site/navbar";
 import { Footer } from "@/components/site/footer";
+import { PostQuantumSection } from "@/components/site/post-quantum";
 import { TokenCard } from "@/components/site/token-card";
 import { Button } from "@/components/ui/button";
 import { CURRENCIES, compact, toTokenView } from "@/lib/market";
@@ -159,6 +160,8 @@ function Home() {
           />
         </div>
       </section>
+
+      <PostQuantumSection />
 
       {/* Currency grid */}
       <section className="border-y border-border/60 bg-vault/70 py-14 backdrop-blur-xl">
