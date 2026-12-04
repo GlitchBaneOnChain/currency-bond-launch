@@ -133,7 +133,7 @@ async function listRecords() {
 }
 
 async function enrich(recs: any[]) {
-  const out = recs.map((r) => ({ ...r, marketCap: null as number | null, priceUsd: null as number | null, pair: "" }));
+  const out = recs.map((r) => ({ ...r, marketCap: null as number | null, priceUsd: null as number | null, pair: "", mcapSource: "" }));
   try {
     for (let i = 0; i < out.length; i += 30) {
       const chunk = out.slice(i, i + 30);
@@ -148,6 +148,7 @@ async function enrich(recs: any[]) {
           .sort((a, b) => (b?.liquidity?.usd || 0) - (a?.liquidity?.usd || 0) || (b?.volume?.h24 || 0) - (a?.volume?.h24 || 0))[0];
         if (best) {
           c.marketCap = Number(best.marketCap ?? best.fdv ?? 0) || null;
+          if (c.marketCap) c.mcapSource = "Dexscreener";
           c.priceUsd = Number(best.priceUsd) || null;
           c.pair = String(best.pairAddress || "");
           // no verified chain time on this record: use the pool creation time instead
@@ -158,6 +159,20 @@ async function enrich(recs: any[]) {
   } catch (e) {
     (out as any).dexError = String((e as Error)?.message || e);
   }
+  // pump.fun's own number wins while it answers (it is exact on the bonding curve)
+  await Promise.all(
+    out.map(async (c) => {
+      try {
+        const r = await fetch(`https://frontend-api-v3.pump.fun/coins/${c.mint}`, { signal: AbortSignal.timeout(2500), headers: { accept: "application/json" } });
+        if (!r.ok) return;
+        const j = (await r.json()) as { usd_market_cap?: number };
+        if (Number(j?.usd_market_cap) > 0) {
+          c.marketCap = Number(j.usd_market_cap);
+          c.mcapSource = "pump.fun";
+        }
+      } catch {}
+    }),
+  );
   return out;
 }
 
@@ -167,7 +182,7 @@ export const Route = createFileRoute("/api/launches")({
       GET: async () => {
         try {
           const launches = await enrich(await listRecords());
-          return json(200, { launches, dexError: (launches as any).dexError }, "public, max-age=15");
+          return json(200, { launches, dexError: (launches as any).dexError }, "public, max-age=10");
         } catch (e) {
           return json(500, { error: String((e as Error)?.message || e).slice(0, 200), launches: [] });
         }

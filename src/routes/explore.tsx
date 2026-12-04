@@ -22,6 +22,7 @@ type Launch = {
   createdAt: string;
   featured?: boolean;
   marketCap: number | null;
+  mcapSource?: string;
   pair: string;
 };
 
@@ -29,7 +30,7 @@ export const Route = createFileRoute("/explore")({
   head: () => ({
     meta: [
       { title: "Explore launches on Bankpad" },
-      { name: "description", content: "Every Solana coin launched through Bankpad, newest first, with live market cap and chart." },
+      { name: "description", content: "Every Solana coin launched through Bankpad, newest first, with live market cap." },
       { property: "og:title", content: "Explore launches on Bankpad" },
       { property: "og:description", content: "Every Solana coin launched through Bankpad, newest first." },
     ],
@@ -50,7 +51,8 @@ function Explore() {
       if (!r.ok) throw new Error(j.error || "Could not load launches");
       return j.launches ?? [];
     },
-    refetchInterval: 30_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   const list = useMemo(() => {
@@ -114,7 +116,6 @@ function Explore() {
 
 function LaunchCard({ t }: { t: Launch }) {
   const pump = `https://pump.fun/coin/${t.mint}`;
-  const chart = `https://dexscreener.com/solana/${t.pair || t.mint}?embed=1&theme=dark&info=0&trades=0`;
   return (
     <div className={`glass-panel glass-interactive flex flex-col overflow-hidden rounded-xl border p-4 ${t.featured ? "border-primary/50 shadow-[var(--shadow-glow)]" : ""}`}>
       <div className="flex items-start gap-3">
@@ -135,22 +136,12 @@ function LaunchCard({ t }: { t: Launch }) {
           </p>
         </div>
         <div className="text-right">
-          <p className="num text-sm font-semibold">{t.marketCap ? `$${compact(t.marketCap)}` : "n/a"}</p>
-          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Market cap</p>
+          <p className="num text-sm font-semibold">{t.marketCap ? `$${t.marketCap >= 100000 ? compact(t.marketCap) : Math.round(t.marketCap).toLocaleString("en-US")}` : "—"}</p>
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Market cap{t.mcapSource ? ` · ${t.mcapSource}` : ""}</p>
         </div>
       </div>
 
       {t.description && <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{t.description}</p>}
-
-      <div className="mt-3 overflow-hidden rounded-lg border border-border/60 bg-black/30">
-        <iframe
-          src={chart}
-          title={`${t.ticker} chart`}
-          loading="lazy"
-          className="block h-44 w-full border-0"
-          referrerPolicy="no-referrer"
-        />
-      </div>
 
       <div className="mt-3 flex items-center justify-between gap-2">
         <p className="num truncate text-[11px] text-muted-foreground">{t.mint.slice(0, 6)}…{t.mint.slice(-4)}</p>
