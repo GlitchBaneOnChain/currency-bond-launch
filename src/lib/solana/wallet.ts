@@ -1,0 +1,240 @@
+// Solana wallet + pump.fun launch layer, ported from Wexo (web/sol.js).
+//
+// Non custodial: the creator connects their own Solana wallet through the Wallet
+// Standard picker and signs the pump.fun create themselves. PumpPortal's LOCAL api
+// builds the transaction (no API key, it never signs or holds anything), the fresh
+// mint keypair signs in the browser, the creator's wallet signs and sends. Image and
+// metadata are pinned to IPFS by our own /api/pin route so no key ships to the client.
+import { Keypair, VersionedTransaction } from "@solana/web3.js";
+import { getWallets } from "@wallet-standard/app";
+import type { Wallet, WalletAccount } from "@wallet-standard/base";
+import bs58 from "bs58";
+import { useSyncExternalStore } from "react";
+
+const CHAIN = "solana:mainnet";
+const LAST = "bankpad_sol_wallet";
+
+type Features = Record<string, any>;
+type Picked = { wallet: Wallet; account: WalletAccount };
+
+let picked: Picked | null = null;
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
+
+function supported(w: Wallet) {
+  const f = w.features as Features;
+  return (
+    w.chains.some((c) => c === CHAIN) &&
+    !!f["standard:connect"] &&
+    !!(f["solana:signTransaction"] || f["solana:signAndSendTransaction"])
+  );
+}
+
+export type WalletChoice = { name: string; icon: string; wallet: Wallet };
+
+export function discoverWallets(): WalletChoice[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return getWallets()
+      .get()
+      .filter(supported)
+      .map((w) => ({ name: w.name, icon: w.icon, wallet: w }));
+  } catch {
+    return [];
+  }
+}
+
+/** Re-render when wallets register late (extensions inject after page load). */
+export function onWalletsChange(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const api = getWallets();
+  const a = api.on("register", cb);
+  const b = api.on("unregister", cb);
+  return () => {
+    a();
+    b();
+  };
+}
+
+export function getAddress(): string | null {
+  return picked ? picked.account.address : null;
+}
+export function getWalletName(): string | null {
+  return picked ? picked.wallet.name : null;
+}
+
+export async function connect(wallet: Wallet, silent = false): Promise<string> {
+  const f = wallet.features as Features;
+  const res = await f["standard:connect"].connect(silent ? { silent: true } : undefined);
+  const accounts: readonly WalletAccount[] = (res && res.accounts) || wallet.accounts || [];
+  const account = accounts.find((a) => a.chains.some((c) => c === CHAIN)) || accounts[0];
+  if (!account) throw new Error("No Solana account in that wallet");
+  picked = { wallet, account };
+  try {
+    localStorage.setItem(LAST, wallet.name);
+  } catch {}
+  emit();
+  return account.address;
+}
+
+export function disconnect() {
+  try {
+    const f = picked?.wallet.features as Features | undefined;
+    f?.["standard:disconnect"]?.disconnect();
+  } catch {}
+  picked = null;
+  try {
+    localStorage.removeItem(LAST);
+  } catch {}
+  emit();
+}
+
+/** Quietly restore the wallet the user picked last time (cleared on disconnect, so
+ *  after a disconnect the next Connect always shows the full picker). */
+export async function restoreLastWallet() {
+  if (picked || typeof window === "undefined") return;
+  let name: string | null = null;
+  try {
+    name = localStorage.getItem(LAST);
+  } catch {}
+  if (!name) return;
+  const w = discoverWallets().find((x) => x.name === name);
+  if (!w) return;
+  try {
+    await connect(w.wallet, true);
+  } catch {}
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useSolanaWallet() {
+  const address = useSyncExternalStore(subscribe, getAddress, () => null);
+  return { address, connected: !!address, walletName: picked?.wallet.name ?? null };
+}
+
+export type PumpLaunchInput = {
+  name: string;
+  symbol: string;
+  imageDataUrl: string;
+  description: string;
+  twitter?: string;
+  telegram?: string;
+  website?: string;
+  devBuySol?: number;
+};
+
+export type PumpLaunchResult = { mint: string; signature: string; pumpUrl: string; metadataUri: string };
+
+/** Pin image + metadata to IPFS through our server (keeps the pinning key secret). */
+export async function pinMetadata(input: PumpLaunchInput): Promise<string> {
+  const res = await fetch("/api/pin", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      image: input.imageDataUrl,
+      meta: {
+        name: input.name,
+        symbol: input.symbol,
+        description: input.description,
+        twitter: input.twitter,
+        telegram: input.telegram,
+        website: input.website,
+      },
+    }),
+  });
+  const pin = (await res.json().catch(() => ({}))) as { uri?: string; error?: string };
+  if (!pin.uri) throw new Error(pin.error || "Metadata upload failed");
+  return pin.uri;
+}
+
+/** Ask PumpPortal's local api to build the pump.fun create (plus optional dev buy). */
+export async function buildCreateTx(opts: {
+  creator: string;
+  mint: string;
+  name: string;
+  symbol: string;
+  uri: string;
+  devBuySol: number;
+}): Promise<VersionedTransaction> {
+  const resp = await fetch("https://pumpportal.fun/api/trade-local", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      publicKey: opts.creator,
+      action: "create",
+      tokenMetadata: { name: opts.name, symbol: opts.symbol, uri: opts.uri },
+      mint: opts.mint,
+      denominatedInSol: "true",
+      amount: Number(opts.devBuySol) || 0,
+      slippage: 10,
+      priorityFee: 0.00005,
+      pool: "pump",
+    }),
+  });
+  if (resp.status !== 200) {
+    const t = await resp.text().catch(() => "");
+    throw new Error(`pump.fun rejected the launch (${resp.status}) ${t.slice(0, 120)}`.trim());
+  }
+  return VersionedTransaction.deserialize(new Uint8Array(await resp.arrayBuffer()));
+}
+
+/** Launch a coin on pump.fun, signed by the connected wallet. */
+export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunchResult> {
+  if (!picked) throw new Error("Connect a Solana wallet first");
+  if (!input.imageDataUrl) throw new Error("Pick an image before launching");
+
+  // 1. image + metadata to IPFS
+  const uri = await pinMetadata(input);
+
+  // 2. fresh mint keypair, its address is the coin's CA
+  const mint = Keypair.generate();
+
+  // 3. PumpPortal builds the create (and the atomic opening dev buy)
+  const tx = await buildCreateTx({
+    creator: picked.account.address,
+    mint: mint.publicKey.toBase58(),
+    name: input.name,
+    symbol: input.symbol,
+    uri,
+    devBuySol: input.devBuySol ?? 0,
+  });
+  tx.sign([mint]);
+
+  // 4. the creator's wallet signs and sends. Prefer signAndSendTransaction (the
+  //    wallet uses its own RPC and simulates, which keeps Phantom's warning quiet);
+  //    fall back to signTransaction + our same origin relay.
+  const f = picked.wallet.features as Features;
+  let signature: string;
+  if (f["solana:signAndSendTransaction"]) {
+    const [out] = await f["solana:signAndSendTransaction"].signAndSendTransaction({
+      transaction: tx.serialize(),
+      account: picked.account,
+      chain: CHAIN,
+    });
+    signature = typeof out.signature === "string" ? out.signature : bs58.encode(out.signature);
+  } else {
+    const [out] = await f["solana:signTransaction"].signTransaction({
+      transaction: tx.serialize(),
+      account: picked.account,
+      chain: CHAIN,
+    });
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(out.signedTransaction)));
+    const r = await fetch("/api/sol-rpc", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "sendTransaction",
+        params: [b64, { encoding: "base64", maxRetries: 3 }],
+      }),
+    }).then((x) => x.json());
+    if (!r.result) throw new Error(r.error?.message || "Could not send the launch");
+    signature = r.result;
+  }
+  const m = mint.publicKey.toBase58();
+  return { mint: m, signature, pumpUrl: `https://pump.fun/coin/${m}`, metadataUri: uri };
+}

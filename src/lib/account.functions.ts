@@ -79,10 +79,10 @@ export const launchToken = createServerFn({ method: "POST" })
     if (!CURRENCY_CODES.includes(data.pair)) throw new Error("Pick a supported currency");
     const bps = Math.round(data.creatorTaxBps);
     if (bps < 0 || bps > 500) throw new Error("Creator tax must be between 0 and 5 percent");
-    if (data.onChainAddress !== undefined && !isHexAddress(data.onChainAddress)) {
+    if (data.onChainAddress !== undefined && !isHexAddress(data.onChainAddress) && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(data.onChainAddress)) {
       throw new Error("On-chain address is not a valid EVM address");
     }
-    if (data.launchTxHash !== undefined && !isTxHash(data.launchTxHash)) {
+    if (data.launchTxHash !== undefined && !isTxHash(data.launchTxHash) && !/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(data.launchTxHash)) {
       throw new Error("Launch tx hash must be a 0x-prefixed 32-byte hex string");
     }
     return {

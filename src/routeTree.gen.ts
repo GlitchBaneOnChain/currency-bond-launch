@@ -14,6 +14,8 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as LaunchRouteImport } from './routes/launch'
+import { Route as ApiPinRouteImport } from './routes/api.pin'
+import { Route as ApiSolRpcRouteImport } from './routes/api.sol-rpc'
 import { Route as TokenAddressRouteImport } from './routes/token.$address'
 
 const IndexRoute = IndexRouteImport.update({
@@ -41,6 +43,16 @@ const LaunchRoute = LaunchRouteImport.update({
   path: '/launch',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPinRoute = ApiPinRouteImport.update({
+  id: '/api/pin',
+  path: '/api/pin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSolRpcRoute = ApiSolRpcRouteImport.update({
+  id: '/api/sol-rpc',
+  path: '/api/sol-rpc',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TokenAddressRoute = TokenAddressRouteImport.update({
   id: '/token/$address',
   path: '/token/$address',
@@ -53,6 +65,8 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/explore': typeof ExploreRoute
   '/launch': typeof LaunchRoute
+  '/api/pin': typeof ApiPinRoute
+  '/api/sol-rpc': typeof ApiSolRpcRoute
   '/token/$address': typeof TokenAddressRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +75,8 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/explore': typeof ExploreRoute
   '/launch': typeof LaunchRoute
+  '/api/pin': typeof ApiPinRoute
+  '/api/sol-rpc': typeof ApiSolRpcRoute
   '/token/$address': typeof TokenAddressRoute
 }
 export interface FileRoutesById {
@@ -70,14 +86,31 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/explore': typeof ExploreRoute
   '/launch': typeof LaunchRoute
+  '/api/pin': typeof ApiPinRoute
+  '/api/sol-rpc': typeof ApiSolRpcRoute
   '/token/$address': typeof TokenAddressRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/auth' | '/dashboard' | '/explore' | '/launch' | '/token/$address'
+    | '/'
+    | '/auth'
+    | '/dashboard'
+    | '/explore'
+    | '/launch'
+    | '/api/pin'
+    | '/api/sol-rpc'
+    | '/token/$address'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/dashboard' | '/explore' | '/launch' | '/token/$address'
+  to:
+    | '/'
+    | '/auth'
+    | '/dashboard'
+    | '/explore'
+    | '/launch'
+    | '/api/pin'
+    | '/api/sol-rpc'
+    | '/token/$address'
   id:
     | '__root__'
     | '/'
@@ -85,6 +118,8 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/explore'
     | '/launch'
+    | '/api/pin'
+    | '/api/sol-rpc'
     | '/token/$address'
   fileRoutesById: FileRoutesById
 }
@@ -94,6 +129,8 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   ExploreRoute: typeof ExploreRoute
   LaunchRoute: typeof LaunchRoute
+  ApiPinRoute: typeof ApiPinRoute
+  ApiSolRpcRoute: typeof ApiSolRpcRoute
   TokenAddressRoute: typeof TokenAddressRoute
 }
 
@@ -134,6 +171,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LaunchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/pin': {
+      id: '/api/pin'
+      path: '/api/pin'
+      fullPath: '/api/pin'
+      preLoaderRoute: typeof ApiPinRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sol-rpc': {
+      id: '/api/sol-rpc'
+      path: '/api/sol-rpc'
+      fullPath: '/api/sol-rpc'
+      preLoaderRoute: typeof ApiSolRpcRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/token/$address': {
       id: '/token/$address'
       path: '/token/$address'
@@ -150,6 +201,8 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   ExploreRoute: ExploreRoute,
   LaunchRoute: LaunchRoute,
+  ApiPinRoute: ApiPinRoute,
+  ApiSolRpcRoute: ApiSolRpcRoute,
   TokenAddressRoute: TokenAddressRoute,
 }
 export const routeTree = rootRouteImport

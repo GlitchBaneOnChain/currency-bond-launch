@@ -1,11 +1,9 @@
-import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { formatEther } from "viem";
-import { useAccount, useWalletClient, useSwitchChain } from "wagmi";
-import { Globe, ImagePlus, Info, Loader2, Send, Trash2, Twitter, Wallet, AlertTriangle } from "lucide-react";
+import { Globe, ImagePlus, Info, Loader2, Send, Trash2, Twitter, Wallet, ExternalLink, Copy } from "lucide-react";
 import { readAndCompressImage } from "@/lib/upload";
 import { Navbar } from "@/components/site/navbar";
 import { Footer } from "@/components/site/footer";
@@ -15,12 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
 import { CURRENCIES, currency } from "@/lib/market";
-import { PLATFORM_FEE_BPS, MAX_CREATOR_FEE_BPS, totalTradingFeeBps, formatBps } from "@/lib/registry/fees";
 import { launchToken } from "@/lib/account.functions";
-import { launchTokenTx, readLaunchFee } from "@/lib/pons/launch";
+import { launchOnPumpFun, useSolanaWallet, type PumpLaunchResult } from "@/lib/solana/wallet";
 import { isLaunchable } from "@/lib/registry/reward-currencies";
-import { robinhoodChain } from "@/lib/chain/robinhood-chain";
-import { registerLaunch } from "@/lib/api/backend";
 
 export const Route = createFileRoute("/launch")({
   validateSearch: (search: Record<string, unknown>): { pair?: string } =>
@@ -50,95 +45,62 @@ function LaunchPage() {
   const search = Route.useSearch();
   const initialPair = search.pair && isLaunchable(search.pair) ? search.pair : "USD";
   const [pair, setPair] = useState(initialPair);
-  const [tax, setTax] = useState(1);
+  const [devBuy, setDevBuy] = useState("");
   const [image, setImage] = useState<string>("");
   const [imageBusy, setImageBusy] = useState(false);
   const [website, setWebsite] = useState("");
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [busy, setBusy] = useState(false);
-  const [launchFeeEth, setLaunchFeeEth] = useState<string | null>(null);
+  const [stage, setStage] = useState("");
+  const [result, setResult] = useState<PumpLaunchResult | null>(null);
 
-  const { address, isConnected, chainId } = useAccount();
-  const { data: walletClient } = useWalletClient({ chainId: robinhoodChain.id });
-  const { switchChainAsync } = useSwitchChain();
-  const onRightChain = chainId === robinhoodChain.id;
+  const { address, connected: isConnected } = useSolanaWallet();
 
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const submit = useServerFn(launchToken);
 
   const c = currency(pair);
   const currencyLaunchable = isLaunchable(pair);
-
-  // Load the current on-chain launch fee once the wallet is on the right chain.
-  useEffect(() => {
-    if (!onRightChain) return;
-    let alive = true;
-    readLaunchFee()
-      .then((wei) => {
-        if (alive) setLaunchFeeEth(formatEther(wei));
-      })
-      .catch(() => {
-        if (alive) setLaunchFeeEth(null);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [onRightChain]);
+  const devBuySol = Number(devBuy) || 0;
 
   const formValid = useMemo(() => {
-    if (name.trim().length < 2 || name.trim().length > 40) return false;
-    if (!/^[A-Z0-9]{2,8}$/.test(ticker)) return false;
-    if (!currencyLaunchable) return false;
+    if (name.trim().length < 2 || name.trim().length > 32) return false;
+    if (!/^[A-Z0-9]{2,10}$/.test(ticker)) return false;
+    if (!image) return false;
+    if (devBuy && (!(devBuySol >= 0) || devBuySol > 100)) return false;
     return true;
-  }, [name, ticker, currencyLaunchable]);
+  }, [name, ticker, image, devBuy, devBuySol]);
 
   async function handleLaunch() {
     if (!isConnected || !address) {
-      toast.error("Connect your wallet to launch a coin");
+      toast.error("Connect your Solana wallet to launch a coin");
       return;
     }
-    if (!currencyLaunchable) {
-      toast.error(`${pair} is not launchable yet. Pick a listed currency.`);
+    if (!image) {
+      toast.error("Add an image for your coin");
       return;
-    }
-    if (!walletClient) {
-      toast.error("Wallet is not ready yet. Try again in a moment.");
-      return;
-    }
-    if (!onRightChain) {
-      try {
-        await switchChainAsync({ chainId: robinhoodChain.id });
-      } catch {
-        toast.error("Switch to Solana to launch");
-        return;
-      }
     }
 
     setBusy(true);
+    setResult(null);
     try {
-      // 1. Ship the token through the Pons V1 factory. In self-custody mode
-      //    the creator's own wallet becomes the fee wallet; the automation
-      //    engine (Slice 5) will offer to accept the fee-wallet role later.
-      const onChain = await launchTokenTx(walletClient, {
+      setStage("Uploading metadata and building the launch");
+      const out = await launchOnPumpFun({
         name: name.trim(),
         symbol: ticker.trim().toUpperCase(),
-        logo: image,
+        imageDataUrl: image,
         description: desc.trim().slice(0, 280),
-        socials: {
-          twitter: twitter.trim(),
-          telegram: telegram.trim(),
-          website: website.trim(),
-        },
-        feeWallet: address,
-        rewardCurrencyCode: pair,
+        twitter: twitter.trim(),
+        telegram: telegram.trim(),
+        website: website.trim(),
+        devBuySol,
       });
+      setResult(out);
+      toast.success(`${ticker} is live on pump.fun`);
 
-      // 2. Persist the off-chain metadata (creator tax, socials, emoji) so
-      //    Explore and Dashboard can render the launch. The address is the
-      //    real one the factory returned; no more mock.
-      await submit({
+      // Best effort: record the launch for Explore and Dashboard. Never blocks.
+      void submit({
         data: {
           name: name.trim(),
           ticker: ticker.trim().toUpperCase(),
@@ -148,42 +110,19 @@ function LaunchPage() {
           website: website.trim(),
           twitter: twitter.trim(),
           telegram: telegram.trim(),
-          creatorTaxBps: Math.round(tax * 100),
-          onChainAddress: onChain.token,
-          launchTxHash: onChain.txHash,
+          creatorTaxBps: 0,
+          onChainAddress: out.mint,
+          launchTxHash: out.signature,
         },
-      });
-
-      // 3. Best-effort tell the backend so its automation loop starts
-      //    watching this launch. If the backend isn't wired in this env
-      //    the helper no-ops; the launch itself is already on chain.
-      void registerLaunch({
-        address: onChain.token,
-        name: name.trim(),
-        ticker: ticker.trim().toUpperCase(),
-        emoji: logo,
-        description: desc.trim().slice(0, 280),
-        rewardCurrencyCode: pair,
-        feeWallet: address,
-        poolAddress: onChain.pool,
-        lockerAddress: address, // creator serves as locker fallback until distributor lands
-        positionId: onChain.positionId.toString(),
-        launchTxHash: onChain.txHash,
-        creatorAddress: address,
-        creatorTaxBps: Math.round(tax * 100),
-        website: website.trim() || undefined,
-        twitter: twitter.trim() || undefined,
-        telegram: telegram.trim() || undefined,
-      });
-
-      await queryClient.invalidateQueries();
-      toast.success(`${ticker} is live on Solana`);
-      navigate({ to: "/token/$address", params: { address: onChain.token } });
+      })
+        .then(() => queryClient.invalidateQueries())
+        .catch(() => {});
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not launch that coin";
-      toast.error(msg);
+      toast.error(/reject|denied|cancel/i.test(msg) ? "You cancelled the launch in your wallet" : msg);
     } finally {
       setBusy(false);
+      setStage("");
     }
   }
 
@@ -195,9 +134,47 @@ function LaunchPage() {
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
           <h1 className="text-3xl font-bold sm:text-4xl">Open a new coin</h1>
           <p className="mt-2 max-w-2xl text-muted-foreground">
-            Every Bankpad coin pays its holders in a real national currency. Fill in the paperwork, and the
-            vault handles the rest.
+            Every Bankpad coin pays its holders in a real national currency. Fill in the paperwork, connect your Solana
+            wallet, and launch on pump.fun.
           </p>
+
+          {result && (
+            <div className="glass-panel mt-5 rounded-2xl border border-primary/40 p-5">
+              <p className="text-sm font-semibold text-primary">Your coin is live on pump.fun</p>
+              <p className="mt-3 text-[11px] uppercase tracking-wide text-muted-foreground">Contract address</p>
+              <div className="mt-1 flex items-center gap-2">
+                <p className="num flex-1 break-all text-sm">{result.mint}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(result.mint);
+                    toast.success("Address copied");
+                  }}
+                  className="text-muted-foreground hover:text-primary"
+                >
+                  <Copy className="size-4" />
+                </button>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <a
+                  href={result.pumpUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+                >
+                  Open on pump.fun <ExternalLink className="size-4" />
+                </a>
+                <a
+                  href={`https://solscan.io/tx/${result.signature}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-md border border-border px-4 py-2 text-sm"
+                >
+                  Transaction <ExternalLink className="size-4" />
+                </a>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -296,7 +273,7 @@ function LaunchPage() {
             </div>
           </Panel>
 
-          <Panel title="Links and creator fee" step="03">
+          <Panel title="Links and dev buy" step="03">
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Website">
                 <Input
@@ -323,18 +300,17 @@ function LaunchPage() {
                 />
               </Field>
             </div>
-            <Field label={`Your creator fee: ${tax.toFixed(1)}%`}>
-              <Slider
-                value={[tax]}
-                onValueChange={(v) => setTax(v[0] ?? 0)}
-                min={0}
-                max={MAX_CREATOR_FEE_BPS / 100}
-                step={0.5}
-                className="mt-3"
+            <Field label="Dev buy (optional, SOL)">
+              <Input
+                value={devBuy}
+                onChange={(e) => setDevBuy(e.target.value.replace(/[^0-9.]/g, "").slice(0, 8))}
+                placeholder="0"
+                inputMode="decimal"
+                className="glass-control num"
               />
               <p className="mt-2 text-xs text-muted-foreground">
-                Taken on each buy and sell on top of Bankpad's 1% platform fee, paid to you in{" "}
-                {c.flag} {c.code}. Set to 0% for a fee-free launch.
+                Buy your own coin in the same transaction as the launch, so nobody can buy before you.
+                Leave empty for no dev buy.
               </p>
             </Field>
           </Panel>
@@ -344,27 +320,14 @@ function LaunchPage() {
                <Info className="size-4 text-primary" /> Fees
             </p>
             <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-              <FeeRow
-                label="Launch fee"
-                value={launchFeeEth ? `${launchFeeEth} SOL` : "0.0005 SOL"}
-              />
-              <FeeRow
-                label="Bankpad platform fee"
-                value={formatBps(PLATFORM_FEE_BPS)}
-              />
-              <FeeRow
-                label="Your creator fee"
-                value={`${tax.toFixed(1)}%`}
-              />
-              <FeeRow
-                label="Total per trade"
-                value={formatBps(totalTradingFeeBps(Math.round(tax * 100)))}
-              />
+              <FeeRow label="Launch fee" value="Free" />
+              <FeeRow label="Network cost" value="~0.02 SOL" />
+              <FeeRow label="Dev buy" value={`${devBuySol || 0} SOL`} />
+              <FeeRow label="Launches on" value="pump.fun" />
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
-              Every buy and sell pays 1% to Bankpad forever, plus your chosen{" "}
-              {tax.toFixed(1)}% creator fee. Your fee is paid to you in {c.code}; the platform fee
-              routes to the launchpad treasury.
+              Your coin launches on pump.fun from your own wallet. You sign one transaction, and
+              pump.fun creator rewards go straight to the wallet that launched.
             </p>
           </div>
         </div>
@@ -431,17 +394,6 @@ function LaunchPage() {
                 </p>
               </div>
             </div>
-          ) : !onRightChain ? (
-            <div className="mt-5 flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-              <div>
-                <p className="font-semibold">Switch to Solana</p>
-                <p className="text-xs opacity-90">
-                  Bankpad only launches on Solana. Click the network chip in your wallet to switch,
-                  or press Launch and we'll prompt you.
-                </p>
-              </div>
-            </div>
           ) : !currencyLaunchable ? (
             <div className="glass-soft mt-5 flex items-start gap-3 rounded-xl border p-4 text-sm">
               <Info className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -463,19 +415,16 @@ function LaunchPage() {
           >
             {busy ? (
               <>
-                <Loader2 className="mr-2 size-4 animate-spin" /> Launching your coin
+                <Loader2 className="mr-2 size-4 animate-spin" /> {stage || "Confirm in your wallet"}
               </>
             ) : !isConnected ? (
               "Connect wallet to launch"
-            ) : !onRightChain ? (
-              "Switch and launch"
             ) : (
-              `Launch ${ticker || "token"} with ${c.code} rewards`
+              `Launch ${ticker || "token"} on pump.fun`
             )}
           </Button>
           <p className="mt-3 text-center text-xs text-muted-foreground">
-            Liquidity locks automatically at graduation. Every trade pays 1% to Bankpad and{" "}
-            {tax.toFixed(1)}% to you in {c.code}.{" "}
+            One signature from your wallet. Your coin trades on pump.fun the moment it lands.{" "}
             {!isConnected && (
               <Link to="/auth" search={{ next: "/launch" }} className="text-primary hover:underline">
                 Learn more
