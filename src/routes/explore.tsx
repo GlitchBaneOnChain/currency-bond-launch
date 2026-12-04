@@ -55,12 +55,57 @@ function Explore() {
     refetchIntervalInBackground: false,
   });
 
+  // Live market cap straight from the browser (Dexscreener allows CORS; a server fetch
+  // gets rate limited on shared IPs). Falls back to GeckoTerminal, then to whatever the
+  // server managed to fetch. Never a made up number: a dash when nothing answers.
+  const mints = (data ?? []).map((l) => l.mint).join(",");
+  const { data: live } = useQuery({
+    queryKey: ["mcap", mints],
+    enabled: !!mints,
+    refetchInterval: 15_000,
+    queryFn: async () => {
+      const out: Record<string, { mc: number; src: string }> = {};
+      const ids = mints.split(",");
+      for (let i = 0; i < ids.length; i += 30) {
+        const chunk = ids.slice(i, i + 30);
+        try {
+          const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${chunk.join(",")}`);
+          if (r.ok) {
+            const pairs = (await r.json()) as any[];
+            for (const m of chunk) {
+              const best = pairs
+                .filter((p) => p?.baseToken?.address === m)
+                .sort((a, b) => (b?.liquidity?.usd || 0) - (a?.liquidity?.usd || 0))[0];
+              const v = Number(best?.marketCap ?? best?.fdv);
+              if (v > 0) out[m] = { mc: v, src: "Dexscreener" };
+            }
+          }
+        } catch {}
+      }
+      for (const m of ids) {
+        if (out[m]) continue;
+        try {
+          const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/solana/tokens/${m}`);
+          if (r.ok) {
+            const a = (await r.json())?.data?.attributes;
+            const v = Number(a?.market_cap_usd ?? a?.fdv_usd);
+            if (v > 0) out[m] = { mc: v, src: "GeckoTerminal" };
+          }
+        } catch {}
+      }
+      return out;
+    },
+  });
+
   const list = useMemo(() => {
-    const all = data ?? [];
+    const all = (data ?? []).map((l) => {
+      const lv = live?.[l.mint];
+      return lv ? { ...l, marketCap: lv.mc, mcapSource: lv.src } : l;
+    });
     const f = q ? all.filter((t) => `${t.name} ${t.ticker} ${t.mint}`.toLowerCase().includes(q.toLowerCase())) : all;
     // newest first, but the first Bankpad coin stays featured at the top
     return [...f].sort((a, b) => Number(!!b.featured) - Number(!!a.featured) || String(b.createdAt).localeCompare(String(a.createdAt)));
-  }, [data, q]);
+  }, [data, live, q]);
 
   return (
     <div className="min-h-screen">

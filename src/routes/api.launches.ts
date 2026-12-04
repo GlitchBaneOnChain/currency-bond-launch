@@ -140,7 +140,7 @@ async function enrich(recs: any[]) {
       const r = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${chunk.map((c) => c.mint).join(",")}`, {
         signal: AbortSignal.timeout(4000),
       });
-      if (!r.ok) continue;
+      if (!r.ok) { (out as any).dexError = "dexscreener " + r.status; continue; }
       const pairs = (await r.json()) as any[];
       for (const c of chunk) {
         const best = pairs
@@ -164,7 +164,7 @@ async function enrich(recs: any[]) {
     out.map(async (c) => {
       try {
         const r = await fetch(`https://frontend-api-v3.pump.fun/coins/${c.mint}`, { signal: AbortSignal.timeout(2500), headers: { accept: "application/json" } });
-        if (!r.ok) return;
+        if (!r.ok) { (out as any).pumpError = "pump.fun " + r.status; return; }
         const j = (await r.json()) as { usd_market_cap?: number };
         if (Number(j?.usd_market_cap) > 0) {
           c.marketCap = Number(j.usd_market_cap);
@@ -182,7 +182,7 @@ export const Route = createFileRoute("/api/launches")({
       GET: async () => {
         try {
           const launches = await enrich(await listRecords());
-          return json(200, { launches, dexError: (launches as any).dexError }, "public, max-age=10");
+          return json(200, { launches, dexError: (launches as any).dexError, pumpError: (launches as any).pumpError }, "public, max-age=10");
         } catch (e) {
           return json(500, { error: String((e as Error)?.message || e).slice(0, 200), launches: [] });
         }
