@@ -1,69 +1,64 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink, ImagePlus, Search, Star } from "lucide-react";
 import { Navbar } from "@/components/site/navbar";
 import { Footer } from "@/components/site/footer";
-import { TokenCard } from "@/components/site/token-card";
 import { Input } from "@/components/ui/input";
-import { CURRENCIES, toTokenView } from "@/lib/market";
-import { listTokens } from "@/lib/market.functions";
+import { compact, timeAgo } from "@/lib/market";
+import { flushPendingLaunches } from "@/lib/solana/launches";
 
-const exploreQuery = queryOptions({
-  queryKey: ["tokens"],
-  queryFn: () => listTokens(),
-});
+type Launch = {
+  mint: string;
+  name: string;
+  ticker: string;
+  image: string;
+  description: string;
+  twitter: string;
+  telegram: string;
+  website: string;
+  creator: string;
+  signature: string;
+  createdAt: string;
+  featured?: boolean;
+  marketCap: number | null;
+  pair: string;
+};
 
 export const Route = createFileRoute("/explore")({
-  validateSearch: (search: Record<string, unknown>): { currency?: string } =>
-    typeof search["currency"] === "string" ? { currency: search["currency"] } : {},
-  loader: ({ context }) => context.queryClient.ensureQueryData(exploreQuery),
   head: () => ({
     meta: [
       { title: "Explore launches on Bankpad" },
-      {
-        name: "description",
-        content:
-          "Browse every Bankpad launch by country currency, graduation status, volume and age.",
-      },
+      { name: "description", content: "Every Solana coin launched through Bankpad, newest first, with live market cap and chart." },
       { property: "og:title", content: "Explore launches on Bankpad" },
-      {
-        property: "og:description",
-        content: "Filter all Bankpad tokens by reward currency, graduation status and volume.",
-      },
+      { property: "og:description", content: "Every Solana coin launched through Bankpad, newest first." },
     ],
   }),
   component: Explore,
 });
 
-type Status = "all" | "graduated" | "curve";
-type Sort = "newest" | "volume" | "marketcap" | "progress";
-
 function Explore() {
-  const { data } = useSuspenseQuery(exploreQuery);
-  const all = useMemo(() => data.tokens.map(toTokenView), [data]);
   const [q, setQ] = useState("");
-  const search = Route.useSearch();
-  const [pair, setPair] = useState(search.currency ?? "ALL");
-  const [status, setStatus] = useState<Status>("all");
-  const [sort, setSort] = useState<Sort>("newest");
+  useEffect(() => {
+    void flushPendingLaunches();
+  }, []);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["launches"],
+    queryFn: async () => {
+      const r = await fetch("/api/launches");
+      const j = (await r.json()) as { launches?: Launch[]; error?: string };
+      if (!r.ok) throw new Error(j.error || "Could not load launches");
+      return j.launches ?? [];
+    },
+    refetchInterval: 30_000,
+  });
 
   const list = useMemo(() => {
-    let out = all.filter((t) => {
-      if (pair !== "ALL" && t.pair !== pair) return false;
-      if (status === "graduated" && !t.graduated) return false;
-      if (status === "curve" && t.graduated) return false;
-      if (q && !`${t.name} ${t.ticker}`.toLowerCase().includes(q.toLowerCase())) return false;
-      return true;
-    });
-    out = [...out].sort((a, b) => {
-      if (sort === "volume") return b.volume24h - a.volume24h;
-      if (sort === "marketcap") return b.marketCap - a.marketCap;
-      if (sort === "progress") return b.progress - a.progress;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
-    return out;
-  }, [all, q, pair, status, sort]);
+    const all = data ?? [];
+    const f = q ? all.filter((t) => `${t.name} ${t.ticker} ${t.mint}`.toLowerCase().includes(q.toLowerCase())) : all;
+    // newest first, but the first Bankpad coin stays featured at the top
+    return [...f].sort((a, b) => Number(!!b.featured) - Number(!!a.featured) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  }, [data, q]);
 
   return (
     <div className="min-h-screen">
@@ -73,9 +68,9 @@ function Explore() {
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
           <h1 className="text-3xl font-bold sm:text-4xl">Explore all launches</h1>
           <p className="mt-2 text-muted-foreground">
-            {all.length === 0
-              ? `No coins yet. ${CURRENCIES.length} national currencies are ready for the first launch.`
-              : `${all.length} ${all.length === 1 ? "coin" : "coins"} across ${CURRENCIES.length} national currencies.`}
+            {isLoading
+              ? "Loading launches…"
+              : `${list.length} ${list.length === 1 ? "coin" : "coins"} on Solana, trading on pump.fun.`}
           </p>
         </div>
       </section>
@@ -87,66 +82,26 @@ function Explore() {
             <Input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search by name or ticker"
+              placeholder="Search by name, ticker or address"
               className="glass-control border-input pl-9"
             />
           </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Chip active={pair === "ALL"} onClick={() => setPair("ALL")}>
-              All currencies
-            </Chip>
-            {CURRENCIES.map((c) => (
-              <Chip key={c.code} active={pair === c.code} onClick={() => setPair(c.code)}>
-                <span className="mr-1">{c.flag}</span>
-                {c.code}
-              </Chip>
-            ))}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-4">
-            {(
-              [
-                ["all", "All"],
-                ["curve", "On curve"],
-                ["graduated", "Graduated"],
-              ] as [Status, string][]
-            ).map(([k, label]) => (
-              <Chip key={k} active={status === k} onClick={() => setStatus(k)}>
-                {label}
-              </Chip>
-            ))}
-            <span className="mx-2 hidden h-5 w-px bg-border sm:block" />
-            {(
-              [
-                ["newest", "Newest"],
-                ["volume", "Volume"],
-                ["marketcap", "Market cap"],
-                ["progress", "Progress"],
-              ] as [Sort, string][]
-            ).map(([k, label]) => (
-               <Chip key={k} active={sort === k} onClick={() => setSort(k)}>
-                {label}
-              </Chip>
-            ))}
-          </div>
         </div>
 
-        {list.length === 0 ? (
+        {error ? (
+          <div className="glass-soft mt-10 rounded-2xl border border-dashed py-16 text-center">
+            <p className="font-semibold">Could not load launches</p>
+            <p className="mt-1 text-sm text-muted-foreground">{(error as Error).message}</p>
+          </div>
+        ) : !isLoading && list.length === 0 ? (
           <div className="glass-soft mt-10 rounded-2xl border border-dashed py-20 text-center">
-            <p className="font-semibold">
-              {all.length === 0 ? "No coins have launched yet" : "No launches match those filters"}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {all.length === 0
-                ? "Head to the launch page to mint the very first Bankpad coin."
-                : "Try a different currency or clear the search."}
-            </p>
+            <p className="font-semibold">{data && data.length ? "No launches match that search" : "No coins have launched yet"}</p>
+            <p className="mt-1 text-sm text-muted-foreground">Head to the launch page to launch the next Bankpad coin.</p>
           </div>
         ) : (
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {list.map((t) => (
-              <TokenCard key={t.address} token={t} />
+              <LaunchCard key={t.mint} t={t} />
             ))}
           </div>
         )}
@@ -157,24 +112,57 @@ function Explore() {
   );
 }
 
-function Chip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  const on = "border-primary/50 bg-primary/15 text-primary";
+function LaunchCard({ t }: { t: Launch }) {
+  const pump = `https://pump.fun/coin/${t.mint}`;
+  const chart = `https://dexscreener.com/solana/${t.pair || t.mint}?embed=1&theme=dark&info=0&trades=0`;
   return (
-    <button
-      onClick={onClick}
-      className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:-translate-y-0.5 ${
-        active ? on : "border-border bg-secondary/50 text-muted-foreground hover:text-foreground"
-      }`}
-    >
-      {children}
-    </button>
+    <div className={`glass-panel glass-interactive flex flex-col overflow-hidden rounded-xl border p-4 ${t.featured ? "border-primary/50 shadow-[var(--shadow-glow)]" : ""}`}>
+      <div className="flex items-start gap-3">
+        <span className="glass-soft flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border">
+          {t.image ? <img src={t.image} alt={t.name} loading="lazy" className="h-full w-full object-cover" /> : <ImagePlus className="size-5 text-muted-foreground" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="truncate font-semibold">{t.name}</p>
+            {t.featured && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                <Star className="size-3" /> First Bankpad launch
+              </span>
+            )}
+          </div>
+          <p className="num text-xs text-muted-foreground">
+            ${t.ticker} · {timeAgo(t.createdAt)}
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="num text-sm font-semibold">{t.marketCap ? `$${compact(t.marketCap)}` : "n/a"}</p>
+          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Market cap</p>
+        </div>
+      </div>
+
+      {t.description && <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{t.description}</p>}
+
+      <div className="mt-3 overflow-hidden rounded-lg border border-border/60 bg-black/30">
+        <iframe
+          src={chart}
+          title={`${t.ticker} chart`}
+          loading="lazy"
+          className="block h-44 w-full border-0"
+          referrerPolicy="no-referrer"
+        />
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="num truncate text-[11px] text-muted-foreground">{t.mint.slice(0, 6)}…{t.mint.slice(-4)}</p>
+        <a
+          href={pump}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+        >
+          Trade on pump.fun <ExternalLink className="size-3.5" />
+        </a>
+      </div>
+    </div>
   );
 }

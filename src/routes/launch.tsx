@@ -1,7 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Globe, ImagePlus, Info, Loader2, Send, Trash2, Twitter, Wallet, ExternalLink, Copy } from "lucide-react";
 import { readAndCompressImage } from "@/lib/upload";
@@ -13,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Slider } from "@/components/ui/slider";
 import { CURRENCIES, currency } from "@/lib/market";
-import { launchToken } from "@/lib/account.functions";
+import { recordLaunch } from "@/lib/solana/launches";
 import { launchOnPumpFun, useSolanaWallet, type PumpLaunchResult } from "@/lib/solana/wallet";
 import { isLaunchable } from "@/lib/registry/reward-currencies";
 
@@ -57,8 +55,6 @@ function LaunchPage() {
 
   const { address, connected: isConnected } = useSolanaWallet();
 
-  const queryClient = useQueryClient();
-  const submit = useServerFn(launchToken);
 
   const c = currency(pair);
   const currencyLaunchable = isLaunchable(pair);
@@ -99,24 +95,9 @@ function LaunchPage() {
       setResult(out);
       toast.success(`${ticker} is live on pump.fun`);
 
-      // Best effort: record the launch for Explore and Dashboard. Never blocks.
-      void submit({
-        data: {
-          name: name.trim(),
-          ticker: ticker.trim().toUpperCase(),
-          emoji: image,
-          pair,
-          description: desc.trim().slice(0, 280),
-          website: website.trim(),
-          twitter: twitter.trim(),
-          telegram: telegram.trim(),
-          creatorTaxBps: 0,
-          onChainAddress: out.mint,
-          launchTxHash: out.signature,
-        },
-      })
-        .then(() => queryClient.invalidateQueries())
-        .catch(() => {});
+      // Tell the server so the coin shows on Explore (it verifies on chain, retries in
+      // the background). Never blocks the launch.
+      void recordLaunch(out.mint);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not launch that coin";
       toast.error(/reject|denied|cancel/i.test(msg) ? "You cancelled the launch in your wallet" : msg);
