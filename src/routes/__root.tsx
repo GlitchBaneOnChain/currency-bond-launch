@@ -135,6 +135,24 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
+  // After a new deploy, an already open tab can ask for old JS chunks that no longer
+  // exist, which leaves the page dead (no typing or clicks). Reload once to pick up the
+  // new build instead.
+  useEffect(() => {
+    const onPreloadError = (e: Event) => {
+      e.preventDefault?.();
+      try {
+        const k = "bankpad_chunk_reload";
+        const last = Number(sessionStorage.getItem(k) || 0);
+        if (Date.now() - last < 30_000) return;
+        sessionStorage.setItem(k, String(Date.now()));
+      } catch {}
+      window.location.reload();
+    };
+    window.addEventListener("vite:preloadError", onPreloadError);
+    return () => window.removeEventListener("vite:preloadError", onPreloadError);
+  }, []);
+
   useEffect(() => {
     const {
       data: { subscription },
