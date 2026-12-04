@@ -83,6 +83,12 @@ function Home() {
             <span className="glass-soft inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs text-muted-foreground">
               <Landmark className="size-3.5 text-primary" /> Now open on Solana
             </span>
+            <span className="ml-2 mt-2 inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary shadow-[var(--shadow-glow)]">
+              Post-Quantum Protection Launcher
+              <span className="rounded-full bg-secondary px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Coming soon
+              </span>
+            </span>
             <h1 className="mt-6 text-4xl font-bold leading-[1.05] sm:text-6xl">
               Launch coins that reward holders in <span className="brand-text">real country currencies</span>
             </h1>
