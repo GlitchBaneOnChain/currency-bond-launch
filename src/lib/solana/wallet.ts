@@ -5,7 +5,7 @@
 // builds the transaction (no API key, it never signs or holds anything), the fresh
 // mint keypair signs in the browser, the creator's wallet signs and sends. Image and
 // metadata are pinned to IPFS by our own /api/pin route so no key ships to the client.
-import { Keypair, VersionedTransaction } from "@solana/web3.js";
+import { ed25519 } from "@noble/curves/ed25519";
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet, WalletAccount } from "@wallet-standard/base";
 import bs58 from "bs58";
@@ -175,7 +175,7 @@ export async function buildCreateTx(opts: {
   symbol: string;
   uri: string;
   devBuySol: number;
-}): Promise<VersionedTransaction> {
+}): Promise<Uint8Array> {
   const resp = await fetch("https://pumpportal.fun/api/trade-local", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -195,7 +195,43 @@ export async function buildCreateTx(opts: {
     const t = await resp.text().catch(() => "");
     throw new Error(`pump.fun rejected the launch (${resp.status}) ${t.slice(0, 120)}`.trim());
   }
-  return VersionedTransaction.deserialize(new Uint8Array(await resp.arrayBuffer()));
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  if (bytes.length < 100) throw new Error("pump.fun returned an empty launch transaction");
+  return bytes;
+}
+
+// Minimal Solana wire-format helpers so the launch path never hands web3.js objects
+// around (Bankpad ships @solana/web3.js 3.x, whose objects wallets don't expect).
+function readShortVec(b: Uint8Array, o: number): [number, number] {
+  let len = 0, size = 0;
+  for (;;) {
+    const v = b[o + size]!;
+    len |= (v & 0x7f) << (7 * size);
+    size++;
+    if ((v & 0x80) === 0) break;
+  }
+  return [len, size];
+}
+
+/** Sign serialized tx bytes with the mint's ed25519 key, in place of its signature slot. */
+export function signRawWithKey(tx: Uint8Array, secret: Uint8Array, pub: Uint8Array): Uint8Array {
+  const out = Uint8Array.from(tx);
+  const [nSig, sz] = readShortVec(out, 0);
+  const msgStart = sz + nSig * 64;
+  const message = out.subarray(msgStart);
+  let o = msgStart + ((out[msgStart]! & 0x80) ? 1 : 0); // versioned prefix
+  const numRequired = out[o]!;
+  o += 3;
+  const [nKeys, ksz] = readShortVec(out, o);
+  o += ksz;
+  let idx = -1;
+  for (let i = 0; i < Math.min(nKeys, numRequired); i++) {
+    const k = out.subarray(o + i * 32, o + i * 32 + 32);
+    if (k.every((v, j) => v === pub[j])) { idx = i; break; }
+  }
+  if (idx < 0 || idx >= nSig) throw new Error("mint is not a signer in the launch transaction");
+  out.set(ed25519.sign(message, secret), sz + idx * 64);
+  return out;
 }
 
 /** Launch a coin on pump.fun, signed by the connected wallet. */
@@ -217,21 +253,36 @@ export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunc
   // 1. image + metadata to IPFS
   const uri = await pinMetadata(input);
 
-  // 2. fresh mint keypair, its address is the coin's CA
-  // web3.js v3: key generation is async (WebCrypto) and signing returns a promise.
-  const mint = await Keypair.generate();
-  const mintAddress = String(mint.address);
+  // 2. fresh mint key (plain ed25519 bytes), its address is the coin's CA
+  let mintSecret: Uint8Array, mintPub: Uint8Array, mintAddress: string;
+  try {
+    mintSecret = ed25519.utils.randomPrivateKey();
+    mintPub = ed25519.getPublicKey(mintSecret);
+    mintAddress = bs58.encode(mintPub);
+  } catch (e) {
+    throw new Error("Creating the coin address failed: " + ((e as Error)?.message || e));
+  }
 
   // 3. PumpPortal builds the create (and the atomic opening dev buy)
-  const tx = await buildCreateTx({
-    creator,
-    mint: mintAddress,
-    name: input.name,
-    symbol: input.symbol,
-    uri,
-    devBuySol: input.devBuySol ?? 0,
-  });
-  await tx.sign([mint]);
+  let built: Uint8Array;
+  try {
+    built = await buildCreateTx({
+      creator,
+      mint: mintAddress,
+      name: input.name,
+      symbol: input.symbol,
+      uri,
+      devBuySol: input.devBuySol ?? 0,
+    });
+  } catch (e) {
+    throw new Error("Building the launch failed: " + ((e as Error)?.message || e));
+  }
+  let txBytes: Uint8Array;
+  try {
+    txBytes = signRawWithKey(built, mintSecret, mintPub);
+  } catch (e) {
+    throw new Error("Signing with mint key failed: " + ((e as Error)?.message || e));
+  }
 
   // 4. the creator's wallet signs and sends. Prefer signAndSendTransaction (the
   //    wallet uses its own RPC and simulates, which keeps Phantom's warning quiet);
@@ -239,18 +290,28 @@ export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunc
   const f = picked.wallet.features as Features;
   let signature: string;
   if (f["solana:signAndSendTransaction"]) {
-    const [out] = await f["solana:signAndSendTransaction"].signAndSendTransaction({
-      transaction: tx.serialize(),
-      account: picked.account,
-      chain: CHAIN,
-    });
+    let out: any;
+    try {
+      [out] = await f["solana:signAndSendTransaction"].signAndSendTransaction({
+        transaction: txBytes,
+        account: picked.account,
+        chain: CHAIN,
+      });
+    } catch (e) {
+      throw new Error("Wallet signing failed: " + ((e as Error)?.message || e));
+    }
     signature = typeof out.signature === "string" ? out.signature : bs58.encode(out.signature);
   } else {
-    const [out] = await f["solana:signTransaction"].signTransaction({
-      transaction: tx.serialize(),
-      account: picked.account,
-      chain: CHAIN,
-    });
+    let out: any;
+    try {
+      [out] = await f["solana:signTransaction"].signTransaction({
+        transaction: txBytes,
+        account: picked.account,
+        chain: CHAIN,
+      });
+    } catch (e) {
+      throw new Error("Wallet signing failed: " + ((e as Error)?.message || e));
+    }
     const b64 = btoa(String.fromCharCode(...new Uint8Array(out.signedTransaction)));
     const r = await fetch("/api/sol-rpc", {
       method: "POST",
