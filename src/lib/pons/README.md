@@ -1,6 +1,6 @@
 # Pons integration
 
-Bankpad launches tokens through the official Pons factory on Robinhood Chain.
+Bankpad launches tokens through the official Pons factory on Solana.
 The choice, once, at the top:
 
 ## V1 vs V2

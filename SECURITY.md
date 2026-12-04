@@ -1,6 +1,6 @@
 # Bankpad — Security notes
 
-Bankpad launches memecoins through the official Pons V1 factory on Robinhood
+Bankpad launches memecoins through the official Pons V1 factory on Solana
 Chain (id 4663) and runs an off-chain automation engine that (a) claims V3
 trading fees, (b) burns the meme-token portion, (c) market-buys the launch's
 chosen reward currency (USDG by default), and (d) distributes the purchased

@@ -24,7 +24,7 @@ export function Navbar() {
         <Link to="/" className="flex items-center gap-2">
           <BankpadLogo size="md" />
           <span className="ml-1 hidden rounded-full border border-border bg-card/40 px-2 py-0.5 text-[10px] font-medium uppercase tracking-widest text-muted-foreground sm:inline">
-            Robinhood Chain
+            Solana
           </span>
         </Link>
 

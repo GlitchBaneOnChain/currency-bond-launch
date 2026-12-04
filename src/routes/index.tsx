@@ -26,7 +26,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Bankpad is the memecoin launchpad on Robinhood Chain where every token pays its holders rewards in a real country currency: USD, EUR, GBP, JPY, INR and more.",
+          "Bankpad is the memecoin launchpad on Solana where every token pays its holders rewards in a real country currency: USD, EUR, GBP, JPY, INR and more.",
       },
       { property: "og:title", content: "Bankpad, launch coins that reward holders in real country currencies" },
       {
@@ -81,7 +81,7 @@ function Home() {
           {/* Text */}
           <div className="animate-rise mx-auto mt-8 max-w-3xl px-4 text-center sm:px-6 md:mt-12">
             <span className="glass-soft inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs text-muted-foreground">
-              <Landmark className="size-3.5 text-primary" /> Now open on Robinhood Chain
+              <Landmark className="size-3.5 text-primary" /> Now open on Solana
             </span>
             <h1 className="mt-6 text-4xl font-bold leading-[1.05] sm:text-6xl">
               Launch coins that reward holders in <span className="brand-text">real country currencies</span>

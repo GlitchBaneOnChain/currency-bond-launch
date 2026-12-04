@@ -1,6 +1,6 @@
 # Bankpad
 
-Bankpad is a memecoin launchpad on Robinhood Chain (id 4663) where every
+Bankpad is a memecoin launchpad on Solana (id 4663) where every
 token pays its holders rewards in a real country currency (USDG first,
 more as their pools clear the depth floor). It's the [Ponks Family](https://ponsfamily.pro/how/)
 model with the reward asset swapped from tokenized stocks to
@@ -38,7 +38,7 @@ stale window.
 currency-bond-launch/
   src/                          Frontend (TanStack Start + React 19 + Vite)
     lib/
-      chain/                    Robinhood Chain 4663 viem config
+      chain/                    Solana 4663 viem config
       registry/                 Reward-currency allowlist (USDG seeded)
       pons/                     Pons V1 factory + launcher + distributor +
                                  Uniswap V3 ABIs, and typed launch helpers
@@ -72,7 +72,7 @@ currency-bond-launch/
   docs/architecture.md          Full plan mapped to Ponks
 ```
 
-## Deployed addresses (Robinhood Chain, id 4663)
+## Deployed addresses (Solana, id 4663)
 
 | | Address |
 |---|---|

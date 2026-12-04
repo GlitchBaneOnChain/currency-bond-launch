@@ -9,7 +9,7 @@ where Bankpad differs.
 | --- | --- | --- |
 | Reward asset | Tokenized stocks (NVDA, TSLA, …) | Country-currency tokens (USDG first; more currencies as depth appears) |
 | Factory | Pons V1 / V2 | **Pons V1** ([why](../src/lib/pons/README.md)) |
-| Chain | Robinhood Chain (4663) | Robinhood Chain (4663) |
+| Chain | Solana (4663) | Solana (4663) |
 | Launch supply | 1B, 18 decimals | 1B, 18 decimals |
 | Launch fee | 0.0005 ETH + gas | 0.0005 ETH + gas |
 | LP | Uniswap V3, locked forever | Uniswap V3, locked forever |
@@ -27,7 +27,7 @@ diff is the reward asset and the currency registry that gates it.
 currency-bond-launch/
   src/                          # Frontend (TanStack Start + React 19)
     lib/
-      chain/                    # Robinhood Chain 4663 config + viem clients
+      chain/                    # Solana 4663 config + viem clients
       registry/                 # Reward currency allowlist (USDG, …)
       pons/                     # Factory ABIs + launch helper
       market.ts                 # Existing UI-side models (kept)
@@ -108,7 +108,7 @@ currency-bond-launch/
 - Reward-currency registry (USDG only for now).
 - Pons V1 factory ABI + typed `launchTokenTx` helper.
 - Uniswap V3 NFPM ABI stub (address to be filled after we confirm the
-  canonical Robinhood Chain deployment).
+  canonical Solana deployment).
 - SECURITY.md.
 - This document.
 

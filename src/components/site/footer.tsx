@@ -8,7 +8,7 @@ export function Footer() {
         <div className="md:col-span-2">
           <BankpadLogo size="lg" />
           <p className="mt-3 max-w-sm text-sm text-muted-foreground">
-            The launchpad where every coin is paired with a real country currency. Built on Robinhood Chain.
+            The launchpad where every coin is paired with a real country currency. Built on Solana.
           </p>
         </div>
         <div>

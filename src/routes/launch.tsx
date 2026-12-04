@@ -111,7 +111,7 @@ function LaunchPage() {
       try {
         await switchChainAsync({ chainId: robinhoodChain.id });
       } catch {
-        toast.error("Switch to Robinhood Chain to launch");
+        toast.error("Switch to Solana to launch");
         return;
       }
     }
@@ -177,7 +177,7 @@ function LaunchPage() {
       });
 
       await queryClient.invalidateQueries();
-      toast.success(`${ticker} is live on Robinhood Chain`);
+      toast.success(`${ticker} is live on Solana`);
       navigate({ to: "/token/$address", params: { address: onChain.token } });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not launch that coin";
@@ -346,7 +346,7 @@ function LaunchPage() {
             <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
               <FeeRow
                 label="Launch fee"
-                value={launchFeeEth ? `${launchFeeEth} ETH` : "0.0005 ETH"}
+                value={launchFeeEth ? `${launchFeeEth} SOL` : "0.0005 SOL"}
               />
               <FeeRow
                 label="Bankpad platform fee"
@@ -426,7 +426,7 @@ function LaunchPage() {
               <div>
                 <p className="font-semibold">Connect a wallet to launch</p>
                 <p className="text-xs text-muted-foreground">
-                  Launching signs one transaction on Robinhood Chain. Use the Connect wallet button in the top
+                  Launching signs one transaction on Solana. Use the Connect wallet button in the top
                   right, or from any page.
                 </p>
               </div>
@@ -435,10 +435,10 @@ function LaunchPage() {
             <div className="mt-5 flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <div>
-                <p className="font-semibold">Switch to Robinhood Chain</p>
+                <p className="font-semibold">Switch to Solana</p>
                 <p className="text-xs opacity-90">
-                  Bankpad only launches on chain {robinhoodChain.id}. Click the network chip in your wallet
-                  to switch, or press Launch and we'll prompt you.
+                  Bankpad only launches on Solana. Click the network chip in your wallet to switch,
+                  or press Launch and we'll prompt you.
                 </p>
               </div>
             </div>

@@ -11,7 +11,7 @@ function hex(n: number): string {
   return `0x${n.toString(16)}`;
 }
 
-/** Ensure the injected wallet is on Robinhood Chain (id 4663). If the chain
+/** Ensure the injected wallet is on Solana (id 4663). If the chain
  * is unknown to the wallet we add it first, then switch. Throws when the user
  * rejects either prompt. */
 export async function ensureRobinhoodChain(wallet: Eip1193): Promise<void> {
@@ -25,7 +25,7 @@ export async function ensureRobinhoodChain(wallet: Eip1193): Promise<void> {
   } catch (err) {
     const code = (err as { code?: number })?.code;
     if (code !== CHAIN_NOT_ADDED) throw err;
-    // The wallet does not know about Robinhood Chain yet; add then switch in
+    // The wallet does not know about Solana yet; add then switch in
     // one gesture so the user only sees one modal in the happy path.
     await wallet.request({
       method: "wallet_addEthereumChain",

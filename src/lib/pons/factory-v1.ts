@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 
-/** Official Pons V1 factory on Robinhood Chain. Deploys the token, opens the
+/** Official Pons V1 factory on Solana. Deploys the token, opens the
  * one-sided Uniswap V3 position, and locks the NFT with the configured locker. */
 export const PONS_V1_FACTORY_ADDRESS =
   "0xA5aAb3F0c6EeadF30Ef1D3Eb997108E976351feB" as const;

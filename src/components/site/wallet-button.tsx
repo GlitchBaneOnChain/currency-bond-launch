@@ -11,7 +11,7 @@ import { robinhoodChain } from "@/lib/chain/robinhood-chain";
  *
  *   - hydrating: loading skeleton so the button doesn't pop in
  *   - disconnected: prompt to connect
- *   - wrong chain: red "switch to Robinhood Chain" button
+ *   - wrong chain: red "switch to Solana" button
  *   - connected + right chain: truncated address that opens the account modal
  */
 export function WalletButton({ full }: { full?: boolean }) {
@@ -47,7 +47,7 @@ export function WalletButton({ full }: { full?: boolean }) {
               className={`${full ? "w-full" : ""} border-destructive/60 bg-destructive/10 text-destructive hover:bg-destructive/20`}
             >
               <AlertTriangle className="mr-2 size-4" />
-              Switch to Robinhood Chain
+              Switch to Solana
             </Button>
           );
         }

@@ -22,7 +22,7 @@ export type RewardCurrencyDefinition = {
   tokenSymbol: string;
   /** Human-readable name of the reward token. */
   tokenName: string;
-  /** ERC-20 address on Robinhood Chain (chain 4663). */
+  /** ERC-20 address on Solana (chain 4663). */
   address: Address;
   /** ERC-20 decimals. */
   decimals: number;

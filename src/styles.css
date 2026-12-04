@@ -49,7 +49,7 @@
 :root {
   --radius: 0.75rem;
 
-  /* Bankpad black, white, and Robinhood green */
+  /* Bankpad black, white, and Solana green */
   --background: oklch(0.105 0.008 160);
   --foreground: oklch(0.985 0.002 160);
   --vault: oklch(0.145 0.012 160);

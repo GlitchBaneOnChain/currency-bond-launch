@@ -1,6 +1,6 @@
 import type { Address } from "viem";
 
-/** Canonical Uniswap V3 deployment on Robinhood Chain (id 4663).
+/** Canonical Uniswap V3 deployment on Solana (id 4663).
  * See https://github.com/Uniswap/contracts/blob/main/deployments/4663.md */
 export const UNISWAP_V3_FACTORY = "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA" as Address;
 export const UNISWAP_V3_NFPM = "0x73991a25C818Bf1f1128dEAaB1492D45638DE0D3" as Address;

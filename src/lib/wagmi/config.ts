@@ -15,13 +15,13 @@ const projectId =
   (import.meta.env["VITE_WALLETCONNECT_PROJECT_ID"] as string | undefined) ??
   "bankpad-dev";
 
-/** wagmi config for Bankpad. Robinhood Chain is the only supported chain;
+/** wagmi config for Bankpad. Solana is the only supported chain;
  * everything else is rejected at connect-time by RainbowKit and again by the
  * chain-switch prompt when the user tries to sign a launch. */
 export const wagmiConfig = getDefaultConfig({
   appName: "Bankpad",
   appDescription:
-    "Launch memecoins that reward holders in real country currencies on Robinhood Chain.",
+    "Launch memecoins that reward holders in real country currencies on Solana.",
   appUrl: "https://bankpad.fun",
   projectId,
   chains: [robinhoodChain],
