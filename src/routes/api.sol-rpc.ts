@@ -8,6 +8,7 @@ const ALLOWED = new Set([
   "simulateTransaction",
   "getLatestBlockhash",
   "getSignatureStatuses",
+  "getSignaturesForAddress",
   "getBalance",
   "getAccountInfo",
   "getHealth",
@@ -36,23 +37,24 @@ export const Route = createFileRoute("/api/sol-rpc")({
             );
           }
         }
-        const upstream = process.env["SOLANA_RPC"] || "https://solana-rpc.publicnode.com";
-        try {
-          const r = await fetch(upstream, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: text,
-          });
-          return new Response(await r.text(), {
-            status: r.status,
-            headers: { "content-type": "application/json", "cache-control": "no-store" },
-          });
-        } catch {
-          return Response.json(
-            { jsonrpc: "2.0", error: { code: 502, message: "rpc upstream unreachable" }, id: null },
-            { status: 502 },
-          );
+        const ups = [process.env["SOLANA_RPC"], "https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com"].filter(Boolean) as string[];
+        let last: Response | null = null;
+        for (const up of ups) {
+          try {
+            const r = await fetch(up, { method: "POST", headers: { "content-type": "application/json" }, body: text });
+            const body = await r.text();
+            // fall through to the next upstream on rate limits / errors
+            if (r.status === 429 || r.status >= 500 || /rate limit/i.test(body.slice(0, 300))) {
+              last = new Response(body, { status: r.status });
+              continue;
+            }
+            return new Response(body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+          } catch {}
         }
+        return Response.json(
+          { jsonrpc: "2.0", error: { code: 502, message: "rpc upstreams busy" }, id: null },
+          { status: last?.status || 502 },
+        );
       },
     },
   },

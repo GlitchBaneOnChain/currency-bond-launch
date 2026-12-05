@@ -146,11 +146,13 @@ export type PumpLaunchInput = {
 export type PumpLaunchResult = { mint: string; signature: string; pumpUrl: string; metadataUri: string };
 
 /** Pin image + metadata to IPFS through our server (keeps the pinning key secret). */
-export async function pinMetadata(input: PumpLaunchInput): Promise<string> {
+export async function pinMetadata(input: PumpLaunchInput, mint?: string, creator?: string): Promise<string> {
   const res = await fetch("/api/pin", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
+      mint,
+      creator,
       image: input.imageDataUrl,
       meta: {
         name: input.name,
@@ -250,9 +252,6 @@ export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunc
   if (!creator) throw new Error("Wallet is not connected. Click Connect wallet and approve it, then launch again.");
   if (!input.imageDataUrl) throw new Error("Pick an image before launching");
 
-  // 1. image + metadata to IPFS
-  const uri = await pinMetadata(input);
-
   // 2. fresh mint key (plain ed25519 bytes), its address is the coin's CA
   let mintSecret: Uint8Array, mintPub: Uint8Array, mintAddress: string;
   try {
@@ -262,6 +261,10 @@ export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunc
   } catch (e) {
     throw new Error("Creating the coin address failed: " + ((e as Error)?.message || e));
   }
+
+  // 1b. image + metadata upload. The server also files the mint as a pending launch
+  //     here, so the coin reaches Explore even if this tab closes after signing.
+  const uri = await pinMetadata(input, mintAddress, creator);
 
   // 3. PumpPortal builds the create (and the atomic opening dev buy)
   let built: Uint8Array;
@@ -326,6 +329,40 @@ export async function launchOnPumpFun(input: PumpLaunchInput): Promise<PumpLaunc
     if (!r.result) throw new Error(r.error?.message || "Could not send the launch");
     signature = r.result;
   }
+  // 5. only report success once the chain confirms it without error
+  await confirmLaunch(signature);
   const m = mintAddress;
   return { mint: m, signature, pumpUrl: `https://pump.fun/coin/${m}`, metadataUri: uri };
+}
+
+/** Poll the chain until the launch is confirmed. Throws with the reason if it failed,
+ *  or a clear message if it has not landed within ~75s (blockhash lifetime). */
+export async function confirmLaunch(signature: string, timeoutMs = 75_000): Promise<void> {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const r = await fetch("/api/sol-rpc", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getSignatureStatuses",
+          params: [[signature], { searchTransactionHistory: true }],
+        }),
+      }).then((x) => x.json());
+      const st = r?.result?.value?.[0];
+      if (st) {
+        if (st.err) throw new Error("Launch failed on chain: " + JSON.stringify(st.err));
+        if (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized") return;
+      }
+    } catch (e) {
+      if ((e as Error)?.message?.startsWith("Launch failed on chain")) throw e;
+    }
+    await new Promise((res) => setTimeout(res, 2000));
+  }
+  throw new Error(
+    "Launch not confirmed yet. Your wallet sent it, but the chain has not confirmed it within 75 seconds. Check the transaction on Solscan before trying again: " +
+      signature,
+  );
 }

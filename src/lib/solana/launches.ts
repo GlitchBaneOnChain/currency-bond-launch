@@ -24,7 +24,7 @@ export async function recordOnce(mint: string): Promise<boolean> {
       body: JSON.stringify({ mint }),
     });
     if (r.status === 200) return true;
-    if (r.status === 400) return true; // permanently rejected, stop retrying
+    if (r.status === 422 || r.status === 400) return true; // permanently rejected, stop retrying
   } catch {}
   return false;
 }

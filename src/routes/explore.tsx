@@ -64,7 +64,7 @@ function Explore() {
     enabled: !!mints,
     refetchInterval: 15_000,
     queryFn: async () => {
-      const out: Record<string, { mc: number; src: string }> = {};
+      const out: Record<string, { mc: number; src: string; born?: number }> = {};
       const ids = mints.split(",");
       for (let i = 0; i < ids.length; i += 30) {
         const chunk = ids.slice(i, i + 30);
@@ -77,7 +77,7 @@ function Explore() {
                 .filter((p) => p?.baseToken?.address === m)
                 .sort((a, b) => (b?.liquidity?.usd || 0) - (a?.liquidity?.usd || 0))[0];
               const v = Number(best?.marketCap ?? best?.fdv);
-              if (v > 0) out[m] = { mc: v, src: "Dexscreener" };
+              if (v > 0) out[m] = { mc: v, src: "Dexscreener", born: Number(best?.pairCreatedAt) || undefined };
             }
           }
         } catch {}
@@ -100,7 +100,10 @@ function Explore() {
   const list = useMemo(() => {
     const all = (data ?? []).map((l) => {
       const lv = live?.[l.mint];
-      return lv ? { ...l, marketCap: lv.mc, mcapSource: lv.src } : l;
+      if (!lv) return l;
+      // records without a verified chain time use the pool creation time
+      const createdAt = !l.signature && lv.born ? new Date(lv.born).toISOString() : l.createdAt;
+      return { ...l, marketCap: lv.mc, mcapSource: lv.src, createdAt };
     });
     const f = q ? all.filter((t) => `${t.name} ${t.ticker} ${t.mint}`.toLowerCase().includes(q.toLowerCase())) : all;
     // newest first, but the first Bankpad coin stays featured at the top

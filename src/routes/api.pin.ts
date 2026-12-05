@@ -29,7 +29,7 @@ export const Route = createFileRoute("/api/pin")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        let b: { image?: string; meta?: Record<string, unknown> };
+        let b: { image?: string; meta?: Record<string, unknown>; mint?: string; creator?: string };
         try {
           b = await request.json();
         } catch {
@@ -88,6 +88,16 @@ export const Route = createFileRoute("/api/pin")({
           const image = await put(`${id}.${ext}`, img, type);
           const metadata = { ...meta, image, showName: true, createdOn: "https://bankpad.fun" };
           const uri = await put(`${id}.json`, JSON.stringify(metadata), "application/json");
+          // File the launch as pending so Explore can confirm it on chain later, even if
+          // the creator closes the tab right after signing.
+          const mint = String(b.mint || "");
+          if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) {
+            await put(
+              `pending/${mint}.json`,
+              JSON.stringify({ mint, uri, creator: clip(b.creator, 50), filedAt: new Date().toISOString() }),
+              "application/json",
+            ).catch(() => null);
+          }
           return json(200, { uri, image });
         } catch (e) {
           return json(200, { error: String((e as Error)?.message || e).slice(0, 200) });
