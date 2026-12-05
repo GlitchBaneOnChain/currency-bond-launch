@@ -137,14 +137,15 @@ async function writeRecord(record: any) {
 }
 
 /** Promote pending launches (filed at metadata upload) once their mint exists on chain. */
-async function promotePending() {
+async function promotePending(): Promise<string> {
+  const log: string[] = [];
   const { url, auth } = sb();
   const l = await fetch(`${url}/storage/v1/object/list/launches`, {
     method: "POST",
     headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ prefix: "pending", limit: 30, offset: 0, sortBy: { column: "created_at", order: "desc" } }),
   });
-  if (!l.ok) return;
+  if (!l.ok) return "list " + l.status;
   const files = ((await l.json()) as { name: string; created_at: string }[]).filter((f) => f.name.endsWith(".json"));
   for (const f of files.slice(0, 8)) {
     const mint = f.name.replace(/\.json$/, "");
@@ -162,14 +163,18 @@ async function promotePending() {
       if (built.pending) {
         // never landed: drop it after a day
         if (Date.now() - new Date(f.created_at).getTime() > 86_400_000) await del();
+        log.push(mint.slice(0, 6) + ":waiting");
         continue;
       }
       await writeRecord(built.record);
-      await del();
+      const d = await del();
+      log.push(mint.slice(0, 6) + ":listed" + (d && (d as Response).ok ? "" : ":keep"));
     } catch (e) {
+      log.push(mint.slice(0, 6) + ":" + String((e as Error)?.message || e).slice(0, 60));
       if (!(e instanceof Transient)) await del();
     }
   }
+  return `${files.length} pending; ` + log.join(", ");
 }
 
 async function listRecords() {
@@ -240,11 +245,14 @@ export const Route = createFileRoute("/api/launches")({
     handlers: {
       GET: async () => {
         try {
+          let promo = "";
           try {
-            await promotePending();
-          } catch {}
+            promo = await promotePending();
+          } catch (e) {
+            promo = "error " + String((e as Error)?.message || e).slice(0, 80);
+          }
           const launches = await enrich(await listRecords());
-          return json(200, { launches, dexError: (launches as any).dexError, pumpError: (launches as any).pumpError }, "public, max-age=10");
+          return json(200, { launches, promo, dexError: (launches as any).dexError, pumpError: (launches as any).pumpError }, "public, max-age=10");
         } catch (e) {
           return json(500, { error: String((e as Error)?.message || e).slice(0, 200), launches: [] });
         }
